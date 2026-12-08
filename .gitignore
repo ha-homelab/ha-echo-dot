@@ -91,3 +91,5 @@ release-assets/
 .release-inputs.json
 .fuzz-venv/
 A*S.md
+
+AGENTS.md
