@@ -13,28 +13,143 @@ concurrency:
 jobs:
   python:
     runs-on: ubuntu-24.04
-    timeout-minutes: 15
+    timeout-minutes: 25
     steps:
-      - uses: step-security/harden-runner@ccd8616d44fd3846e67624a50d5aad6d37bf2d25 # v2.22.1
+      - uses: step-security/harden-runner@a0aec960f8e7f7f2a0335a089fb53d28a4bedeab # v2.24.0
         with:
           egress-policy: audit
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-      - uses: actions/setup-python@5fda3b95a4ea91299a34e894583c3862153e4b97 # v7.0.0
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
         with:
           python-version: '3.11'
-      - uses: astral-sh/setup-uv@1c37ad07a6a961277cf70c0d37d6f313000f5884 # v10.3.0
+      - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
         with:
-          version: '0.12.18'
+          version: '0.13.4'
           enable-cache: false
       - name: Resolve the complete reference training lock without installation
         run: python training/check_reference_lock.py
+      - name: Verify the complete host-tools lock
+        run: |
+          cp .github/requirements-host-tools.txt "$RUNNER_TEMP/requirements-host-tools.txt"
+          uv pip compile --only-binary=:all: requirements-tls-test.txt requirements-lint.txt \
+            --python-version=3.11 --universal --generate-hashes --no-annotate \
+            --constraint .github/requirements-host-tools.txt \
+            --custom-compile-command 'uv pip compile --only-binary=:all: requirements-tls-test.txt requirements-lint.txt --python-version=3.11 --universal --generate-hashes --output-file=.github/requirements-host-tools.txt' \
+            --output-file "$RUNNER_TEMP/requirements-host-tools.txt" --quiet
+          python - <<'PYCODE'
+          import os
+          from pathlib import Path
+
+          def package_lines(path):
+              return [line for line in Path(path).read_text().splitlines()
+                      if line.strip() and not line.lstrip().startswith("#")]
+
+          expected = package_lines(".github/requirements-host-tools.txt")
+          actual = package_lines(Path(os.environ["RUNNER_TEMP"]) / "requirements-host-tools.txt")
+          if actual != expected:
+              raise SystemExit("Host-tools package pins or hashes are stale")
+          PYCODE
       - name: Install bounded host-test dependencies
         run: |
           python -m pip install --require-hashes --only-binary=:all: -r requirements-host-tests.txt
-          sudo apt-get update
-          sudo apt-get install --yes ffmpeg
+          python -m pip install --require-hashes --only-binary=:all: -r .github/requirements-host-tools.txt
+      - name: Install system dependencies
+        if: runner.os == 'Linux'
+        timeout-minutes: 20
+        shell: bash
+        run: |
+          # Use official HTTPS failover only on the fixed hosted image. Keep
+          # operator-provisioned sources on self-hosted runners unchanged.
+          apt_source_options=()
+          if [[ "${RUNNER_ENVIRONMENT:?}" == 'github-hosted' ]]; then
+            . /etc/os-release
+            test "$ID:$VERSION_CODENAME" = 'ubuntu:noble'
+            test "$(dpkg --print-architecture)" = 'amd64'
+            test -r /usr/share/keyrings/ubuntu-archive-keyring.gpg
+            # /tmp is traversable by _apt; RUNNER_TEMP may have private ancestors.
+            apt_root=$(mktemp -d /tmp/host-apt.XXXXXX)
+            trap 'sudo rm -rf -- "$apt_root"' EXIT
+            chmod 755 "$apt_root"
+          fi
+          select_apt_source() {
+            local mirror="$1" attempt="$2"
+            local source_root="$apt_root/$attempt"
+            mkdir "$source_root" "$source_root/lists"
+            chmod 755 "$source_root" "$source_root/lists"
+            cat > "$source_root/ubuntu.sources" <<SOURCES
+          Types: deb
+          URIs: $mirror
+          Suites: noble noble-updates noble-backports noble-security
+          Components: main restricted universe multiverse
+          Architectures: amd64
+          Signed-By: /usr/share/keyrings/ubuntu-archive-keyring.gpg
+          SOURCES
+            chmod 644 "$source_root/ubuntu.sources"
+            apt_source_options=(
+              -o "Dir::Etc::sourcelist=$source_root/ubuntu.sources"
+              -o Dir::Etc::sourceparts=-
+              -o "Dir::State::lists=$source_root/lists"
+            )
+          }
+          # Transport timeouts bound idle connections; the outer deadline also
+          # bounds slow but continuously active downloads and package operations.
+          apt_options=(
+            -o Acquire::Retries=2
+            -o Acquire::http::Timeout=20
+            -o Acquire::https::Timeout=20
+            -o DPkg::Lock::Timeout=60
+          )
+          run_apt() {
+            local duration="$1"
+            shift
+            local operation="$1"
+            local status
+            if sudo timeout --signal=TERM --kill-after=15s "$duration" apt-get "${apt_source_options[@]}" "${apt_options[@]}" "$@"; then
+              return 0
+            else
+              status=$?
+            fi
+            case "$status" in
+              124) echo "::error::APT $operation exceeded its $duration deadline; stopping before subsequent CI steps." >&2 ;;
+              137) echo "::error::APT $operation was killed (deadline grace: 15s); stopping before subsequent CI steps." >&2 ;;
+              *) echo "::error::APT $operation failed with exit $status; stopping before subsequent CI steps." >&2 ;;
+            esac
+            return "$status"
+          }
+          # Reject partial index updates instead of silently using stale indexes.
+          if [[ "${RUNNER_ENVIRONMENT:?}" == 'github-hosted' ]]; then
+            # A mirror list can retry the failed first host for every index.
+            # Each attempt uses one URI and its own fresh list directory instead.
+            apt_deadline=$((SECONDS + 180))
+            select_apt_source https://archive.ubuntu.com/ubuntu/ primary
+            if sudo timeout --signal=TERM --kill-after=15s 60s apt-get "${apt_source_options[@]}" "${apt_options[@]}" update --error-on=any; then
+              :
+            else
+              primary_status=$?
+              echo "Primary APT update incomplete (exit $primary_status); trying an independent source with fresh indexes."
+              select_apt_source https://mirrors.kernel.org/ubuntu/ fallback
+              # Reserve the final kill grace within the shared update deadline.
+              remaining=$((apt_deadline - SECONDS - 15))
+              if (( remaining <= 0 )); then
+                echo "::error::APT update exhausted its shared 180s deadline." >&2
+                exit 124
+              fi
+              run_apt "${remaining}s" update --error-on=any
+            fi
+            if (( SECONDS >= apt_deadline )); then
+              echo "::error::APT update exhausted its shared 180s deadline." >&2
+              exit 124
+            fi
+          else
+            run_apt 180s update --error-on=any
+          fi
+          # FFmpeg pulls about 94 MB across 99 packages on a fresh hosted runner.
+          # Allow slow active transfers while retaining a finite install deadline.
+          run_apt 900s install --yes ffmpeg
+      - name: Check all Python source diagnostics
+        run: git ls-files -z -- '*.py' | xargs -0 python -m ruff check --isolated --select F --ignore-noqa --
       - name: Run synthetic host contracts without training or device access
         run: |
           python scripts/test_package_host_tools.py
@@ -50,16 +165,37 @@ jobs:
     runs-on: ubuntu-24.04
     timeout-minutes: 15
     steps:
-      - uses: step-security/harden-runner@ccd8616d44fd3846e67624a50d5aad6d37bf2d25 # v2.22.1
+      - uses: step-security/harden-runner@a0aec960f8e7f7f2a0335a089fb53d28a4bedeab # v2.24.0
         with:
           egress-policy: audit
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-      - uses: actions/setup-go@b7ad1dad31e06c5925ef5d2fc7ad053ef454303e # v7.0.0
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
         with:
           go-version-file: training/validation/go.mod
           cache-dependency-path: training/validation/go.sum
       - name: Test exact-runtime evaluation helpers
         working-directory: training/validation
         run: go test -race ./...
+      - name: Build both produced native helpers through the public command
+        env:
+          GOMAXPROCS: '2'
+          GOFLAGS: '-p=2'
+        run: |
+          python3 training/pipeline.py --work-dir "$RUNNER_TEMP/wake-build" build
+          "$RUNNER_TEMP/wake-build/bin/validate" --help
+          python3 - <<'PYTHON'
+          import math, os, pathlib, struct, subprocess
+          binary = pathlib.Path(os.environ['RUNNER_TEMP']) / 'wake-build/bin/gofeatures'
+          output = subprocess.check_output([str(binary)], input=bytes(32000), timeout=30)
+          assert output and len(output) % 160 == 0, 'Expected complete 40-column frontend frames'
+          assert all(math.isfinite(value[0]) for value in struct.iter_unpack('<f', output))
+          PYTHON
+      - name: Retain native source and binary hash receipt
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: wake-validation-build-receipt
+          path: ${{ runner.temp }}/wake-build/bin/build.json
+          if-no-files-found: error
+          retention-days: 30
