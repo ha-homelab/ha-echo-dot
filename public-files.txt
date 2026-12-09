@@ -1,6 +1,7 @@
 # Only these documentation, source, recipe, dependency and test files belong in the public export.
 .gitignore
 README.md
+LICENSE
 CONTRIBUTING.md
 CHANGELOG.md
 SECURITY.md
@@ -101,16 +102,21 @@ VERSION
 .github/workflows/release-build.yml
 .github/workflows/codeql.yml
 .github/workflows/dependency-review.yml
+.github/workflows/host-image-build.yml
 scripts/package_host_tools.py
 scripts/test_package_host_tools.py
 third_party/venus-os-ci-toolkit-LICENSE
 .github/release-tests/test_asset_streaming.py
 .github/release-tests/test_change_scope.py
+.github/release-tests/test_checkout_release_notes.py
 .github/release-tests/test_cli_version_paths.py
 .github/release-tests/test_consumer_versioning.py
 .github/release-tests/test_prepare_version.py
 .github/release-tests/test_release_client_consumer.py
 .github/release-tests/test_release_control.py
+.github/release-tests/test_release_create.py
+.github/release-tests/test_release_read_safety.py
+.github/release-tests/test_release_response_framing.py
 .github/release-tests/test_release_notes.py
 .github/release-tests/test_release_state.py
 .github/release-tests/test_release_validation.py
@@ -126,6 +132,7 @@ RELEASING.md
 docs/VERSIONING.md
 docs/rc-fuzzing.md
 docs/release-workflow.md
+docs/release-read-safety.md
 docs/runner-preflight.md
 scripts/change_scope.py
 scripts/prepare_version.py
@@ -149,3 +156,26 @@ scripts/release_provenance.py
 scripts/merge_oci_archives.py
 
 .github/release-tests/test_release_import_modes.py
+
+# Localized entry points and shared documentation navigation
+README.ru.md
+README.de.md
+README.es.md
+README.fr.md
+docs/README.md
+docs/i18n.md
+docs/assets/architecture.svg
+GOVERNANCE.md
+CODE_OF_CONDUCT.md
+ROADMAP.md
+docs/quality.md
+training/data/download_tls.py
+training/data/tls_key_policy.py
+training/data/_darwin_certificate.py
+training/data/test_tls.py
+requirements-strict-tls.txt
+requirements-tls-test.txt
+docs/strict-training-tls.md
+requirements-lint.txt
+renovate.json
+.github/requirements-host-tools.txt
