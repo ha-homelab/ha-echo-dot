@@ -93,7 +93,7 @@ below 2 and ml-dtypes below 0.6, whose package metadata requires NumPy 2.
 TensorFlow 2.18 also requires protobuf below 6 and TensorBoard below 2.19.
 Related TensorFlow packages update together. A new runtime line needs a complete lock,
 package compatibility, security and builder/export parity checks before these
-bounds change. Compatible patches remain eligible. Piper 1.8.0 is recorded in
+bounds change. Compatible patches remain eligible. Piper 1.9.1 is recorded in
 both installation paths and the synthesis recipe; changed synthesis dependencies
 require a new work directory, and do not validate historical acoustic results.
 
