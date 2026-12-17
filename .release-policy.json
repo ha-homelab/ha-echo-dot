@@ -56,12 +56,12 @@
         "value": "package"
       }
     ],
-    "toolkit_revision": "1d077a8e45b7003c4476d17c8ed23e14d761e6c2",
+    "toolkit_revision": "943d034ed9ec5ec92490f22e5cc7e6f9d244e1fd",
     "required_build_receipts": [
       "release-inputs-host-tools.json"
     ]
   },
-  "toolkit_revision": "1d077a8e45b7003c4476d17c8ed23e14d761e6c2",
+  "toolkit_revision": "943d034ed9ec5ec92490f22e5cc7e6f9d244e1fd",
   "change_scope": {
     "documentation_paths": [
       "GOVERNANCE.md",
