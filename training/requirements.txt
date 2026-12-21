@@ -3,7 +3,7 @@
 tensorflow==2.18.1
 keras==3.16.0
 numpy==1.26.4
-piper-tts==1.9.2
+piper-tts==1.9.1
 onnxruntime==1.30.0
 pymicro-features==2.0.2
 scipy==1.17.1
