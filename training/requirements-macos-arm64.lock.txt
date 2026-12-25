@@ -20,7 +20,7 @@ huggingface-hub==2.8.0
 idna==3.22
 keras==3.16.0
 libclang==18.1.1
-markdown==3.11.4
+markdown==3.11.5
 markdown-it-py==4.4.0
 markupsafe==3.0.4
 mdurl==0.1.2
