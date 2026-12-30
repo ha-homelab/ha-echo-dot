@@ -1,5 +1,5 @@
 absl-py==2.5.1
-anyio==4.16.0
+anyio==4.17.0
 astunparse==1.6.3
 certifi==2026.11.20
 cffi==2.1.1
@@ -16,7 +16,7 @@ h5py==3.16.0
 hf-xet==1.8.2
 httpcore2==2.18.4
 httpx2==2.18.4
-huggingface-hub==2.8.0
+huggingface-hub==2.9.0
 idna==3.22
 keras==3.16.0
 libclang==18.1.1
